@@ -56,6 +56,9 @@ loki:
         compaction_interval: 10m
         retention_enabled: true
         retention_delete_delay: 2h
+        delete_request_store: boltdb-shipper
+        boltdb_shipper:
+          directory: /loki/boltdb-shipper-compactor/delete-requests
 
       ingester:
         chunk_idle_period: 5m
