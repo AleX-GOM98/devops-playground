@@ -27,6 +27,7 @@ spec:
       - CreateNamespace=true
       - PrunePropagationPolicy=foreground
       - PruneLast=true
+      - Replace=true
     retry:
       limit: 5
       backoff:
@@ -46,11 +47,11 @@ spec:
         - /spec/podManagementPolicy
         - /spec/updateStrategy
         - /spec/revisionHistoryLimit
-    - group: 
+    - group: ""
       kind: Secret
       jsonPointers:
         - /data
-    - group: 
+    - group: ""
       kind: ConfigMap
       jsonPointers:
         - /data
