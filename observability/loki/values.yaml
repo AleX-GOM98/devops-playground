@@ -1,84 +1,126 @@
-# Loki Stack Values for DevOps Playground
-# Semana 11 - Logs centralizados com Loki e Promtail
-
-loki-stack:
+loki:
+  deploymentMode: SingleBinary
   loki:
-    enabled: true
-    isDefault: true
-    url: http://loki.monitoring.svc.cluster.local:3100
-    readinessProbe:
-      httpGet:
-        path: /ready
-        port: http-metrics
-      initialDelaySeconds: 45
-    livenessProbe:
-      httpGet:
-        path: /ready
-        port: http-metrics
-      initialDelaySeconds: 45
-
-    persistence:
-      enabled: true
-      size: 5Gi
-      storageClassName: standard
-      accessModes:
-        - ReadWriteOnce
-
-    resources:
-      requests:
-        cpu: 100m
-        memory: 128Mi
-      limits:
-        cpu: 500m
-        memory: 1Gi
-
-    config:
+    auth_enabled: false
+    storage:
+      type: filesystem
+    config: |
       auth_enabled: false
-      server:
-        http_listen_port: 3100
-        grpc_listen_port: 9095
+
       common:
         path_prefix: /loki
+        replication_factor: 1
         storage:
           filesystem:
             chunks_directory: /loki/chunks
             rules_directory: /loki/rules
-        replication_factor: 1
         ring:
-          instance_addr: 127.0.0.1
           kvstore:
             store: inmemory
+
       schema_config:
         configs:
-          - from: 2024-01-01
+          - from: "2024-01-01"
             store: boltdb-shipper
             object_store: filesystem
-            schema: v11
+            schema: v13
             index:
               prefix: index_
               period: 24h
+
+      storage_config:
+        boltdb_shipper:
+          active_index_directory: /loki/boltdb-shipper-active
+          cache_location: /loki/boltdb-shipper-cache
+          cache_ttl: 24h
+          shared_store: filesystem
+        filesystem:
+          directory: /loki/chunks
+
       limits_config:
+        enforce_metric_name: false
         reject_old_samples: true
         reject_old_samples_max_age: 168h
+        retention_period: 168h
+        max_entries_limit_per_query: 5000
         ingestion_rate_mb: 10
         ingestion_burst_size_mb: 20
         per_stream_rate_limit: 10MB
         per_stream_rate_limit_burst: 20MB
-      chunk_store_config:
-        max_look_back_period: 168h
+
       table_manager:
         retention_deletes_enabled: true
         retention_period: 168h
 
+      compactor:
+        working_directory: /loki/boltdb-shipper-compactor
+        shared_store: filesystem
+        compaction_interval: 10m
+        retention_enabled: true
+        retention_delete_delay: 2h
+
+      ingester:
+        chunk_idle_period: 5m
+        chunk_block_size: 262144
+        chunk_retain_period: 30s
+        wal:
+          dir: /loki/wal
+
+      query_range:
+        align_queries_with_step: true
+        results_cache:
+          cache:
+            enable_fifocache: true
+            fifocache:
+              max_size_items: 1024
+              validity: 24h
+
+      frontend:
+        compress_responses: true
+        log_queries_longer_than: 5s
+
+      query_scheduler:
+        max_outstanding_requests_per_tenant: 100
+
+    schemaConfig:
+      configs:
+        - from: "2024-01-01"
+          store: boltdb-shipper
+          object_store: filesystem
+          schema: v13
+          index:
+            prefix: index_
+            period: 24h
+
+    memberlistConfig:
+      join_members: []
+      abort_if_cluster_join_fails: false
+      rejoin_interval: 0s
+
+  singleBinary:
+    replicas: 1
+    persistence:
+      enabled: true
+      size: 5Gi
+      storageClass: local-path
+
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: local-path
+    accessModes:
+      - ReadWriteOnce
+
   promtail:
     enabled: true
     config:
-      logLevel: info
-      serverPort: 3101
+      server:
+        log_level: info
+        http_listen_port: 3101
       clients:
-        - url: http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push
+        - url: http://{{ .Release.Name }}.monitoring.svc.cluster.local:3100/loki/api/v1/push
       positions:
-        filename: /tmp/positions.yaml
+        filename: /run/promtail/positions.yaml
       scrape_configs:
         - job_name: kubernetes-pods
           pipeline_stages:
@@ -99,6 +141,13 @@ loki-stack:
               target_label: pod
             - source_labels: [__meta_kubernetes_pod_container_name]
               target_label: container
+            - action: replace
+              replacement: /var/log/pods/*/*.log
+              separator: /
+              source_labels:
+                - __meta_kubernetes_pod_uid
+                - __meta_kubernetes_pod_container_name
+              target_label: __path__
         - job_name: kubernetes-nodes
           pipeline_stages:
             - docker: {}
@@ -109,24 +158,135 @@ loki-stack:
               target_label: node
             - source_labels: [__meta_kubernetes_node_label_kubernetes_io_os]
               target_label: os
-    resources:
-      requests:
-        cpu: 50m
-        memory: 64Mi
-      limits:
-        cpu: 200m
-        memory: 256Mi
+      limits_config: {}
+      tracing:
+        enabled: false
 
   grafana:
-    enabled: false
+    enabled: true
     sidecar:
       datasources:
         enabled: true
-        default: true
-        datasource:
-          name: Loki
-          type: loki
-          url: http://loki.monitoring.svc.cluster.local:3100
-          access: proxy
-          jsonData:
-            maxLines: 1000
+        label: grafana_datasource
+        searchNamespace: ALL
+
+  lokiCanary:
+    enabled: false
+  test:
+    enabled: false
+  write:
+    replicas: 0
+    enabled: false
+  read:
+    replicas: 0
+    enabled: false
+  backend:
+    replicas: 0
+    enabled: false
+  gateway:
+    enabled: false
+
+  minio:
+    enabled: false
+
+  chunksCache:
+    enabled: false
+
+  enterprise:
+    enabled: false
+
+promtail:
+  enabled: true
+  config:
+    enabled: true
+    logLevel: info
+    logFormat: logfmt
+    serverPort: 3101
+    clients:
+      - url: http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push
+    positions:
+      filename: /run/promtail/positions.yaml
+    enableTracing: false
+    snippets:
+      pipelineStages:
+        - docker: {}
+        - cri: {}
+      common:
+        - action: replace
+          source_labels:
+            - __meta_kubernetes_pod_node_name
+          target_label: node_name
+        - action: replace
+          source_labels:
+            - __meta_kubernetes_namespace
+          target_label: namespace
+        - action: replace
+          replacement: $1
+          separator: /
+          source_labels:
+            - namespace
+            - app
+          target_label: job
+        - action: replace
+          source_labels:
+            - __meta_kubernetes_pod_name
+          target_label: pod
+        - action: replace
+          source_labels:
+            - __meta_kubernetes_pod_container_name
+          target_label: container
+        - action: replace
+          replacement: /var/log/pods/*$1/*.log
+          separator: /
+          source_labels:
+            - __meta_kubernetes_pod_uid
+            - __meta_kubernetes_pod_container_name
+          target_label: __path__
+        - action: replace
+          replacement: /var/log/pods/*$1/*.log
+          regex: true/(.*)
+          separator: /
+          source_labels:
+            - __meta_kubernetes_pod_annotationpresent_kubernetes_io_config_hash
+            - __meta_kubernetes_pod_annotation_kubernetes_io_config_hash
+            - __meta_kubernetes_pod_container_name
+          target_label: __path__
+    extraScrapeConfigs: |
+      - job_name: kubernetes-pods
+        pipeline_stages:
+          - docker: {}
+          - cri: {}
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: app
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            target_label: app
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_instance]
+            target_label: instance
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_container_name]
+            target_label: container
+          - action: replace
+            replacement: /var/log/pods/*/*.log
+            separator: /
+            source_labels:
+              - __meta_kubernetes_pod_uid
+              - __meta_kubernetes_pod_container_name
+            target_label: __path__
+      - job_name: kubernetes-nodes
+        pipeline_stages:
+          - docker: {}
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: node
+          - source_labels: [__meta_kubernetes_node_label_kubernetes_io_os]
+            target_label: os
+    extraRelabelConfigs: []
+    limits_config: {}
