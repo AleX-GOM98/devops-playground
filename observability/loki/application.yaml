@@ -39,6 +39,10 @@ spec:
       kind: Deployment
       jsonPointers:
         - /spec/template/spec/containers/0/image
+    - group: apps
+      kind: StatefulSet
+      jsonPointers:
+        - /spec/template/spec/containers/0/image
     - group: 
       kind: Secret
       jsonPointers:
