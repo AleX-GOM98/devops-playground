@@ -66,7 +66,8 @@ loki:
       query_range:
         align_queries_with_step: true
         results_cache:
-          enable_fifocache: false
+          cache:
+            enable_fifocache: false
 
       frontend:
         compress_responses: true
