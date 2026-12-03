@@ -1,0 +1,11 @@
+apiVersion: v2
+name: loki-stack
+description: Loki Stack wrapper for DevOps Playground
+type: application
+version: 0.11.0
+appVersion: 2.6.1
+dependencies:
+  - name: loki-stack
+    version: 2.10.3
+    repository: https://grafana.github.io/helm-charts
+    alias: loki
