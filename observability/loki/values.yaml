@@ -45,6 +45,7 @@ loki:
         ingestion_burst_size_mb: 20
         per_stream_rate_limit: 10MB
         per_stream_rate_limit_burst: 20MB
+        allow_structured_metadata: false
 
       table_manager:
         retention_deletes_enabled: true
@@ -55,6 +56,9 @@ loki:
         compaction_interval: 10m
         retention_enabled: true
         retention_delete_delay: 2h
+        delete_request_store:
+          boltdb_shipper:
+            directory: /loki/boltdb-shipper-compactor/delete-requests
 
       ingester:
         chunk_idle_period: 5m
